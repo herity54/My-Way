@@ -1,4 +1,4 @@
-name: Build Android ARM64 APK from Source Zip
+name: Build My Way Android ARM64 APK from Source Zip
 
 on:
   push:
@@ -38,6 +38,34 @@ jobs:
             unzip -q -o "$ZIP_FILE" -d build_src
           fi
           ls -la build_src
+
+      - name: Set up Go for sing-box ARM64 core
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.6'
+
+      - name: Build sing-box native ARM64 binary (libsingbox.so)
+        run: |
+          mkdir -p build_src/app/src/main/jniLibs/arm64-v8a
+          git clone --depth 1 --branch v1.11.4 https://github.com/SagerNet/sing-box.git /tmp/sing-box
+          cd /tmp/sing-box
+          CGO_ENABLED=0 GOOS=android GOARCH=arm64 go build -v -trimpath \
+            -tags "with_gvisor,with_wireguard,with_utls,with_quic,with_clash_api" \
+            -ldflags "-X 'github.com/sagernet/sing-box/constant.Version=1.11.4' -s -w -buildid=" \
+            -o "${{ github.workspace }}/build_src/app/src/main/jniLibs/arm64-v8a/libsingbox.so" \
+            ./cmd/sing-box
+          ls -lh "${{ github.workspace }}/build_src/app/src/main/jniLibs/arm64-v8a/libsingbox.so"
+
+      - name: Download hev-socks5-tunnel AAR (tun2socks)
+        run: |
+          mkdir -p build_src/app/libs
+          AAR_URL=$(curl -sL https://api.github.com/repos/heiher/hev-socks5-tunnel/releases/latest | grep -o 'https://[^"]*hev-socks5-tunnel[^"]*\.aar' | head -n 1 || true)
+          if [ -z "$AAR_URL" ]; then
+            AAR_URL="https://github.com/heiher/hev-socks5-tunnel/releases/download/2.10.0/hev-socks5-tunnel.aar"
+          fi
+          echo "Downloading AAR from: $AAR_URL"
+          curl -fL "$AAR_URL" -o build_src/app/libs/hev-socks5-tunnel.aar
+          ls -lh build_src/app/libs/hev-socks5-tunnel.aar
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -85,7 +113,7 @@ jobs:
 
           SRC_ZIP_DST="${{ env.OUTPUT_DIR }}/my-way-src-v${{ env.VERSION_NAME }}.zip"
           ABS_ZIP="${{ github.workspace }}/${SRC_ZIP_DST}"
-          (cd build_src && zip -rq "${ABS_ZIP}" . -x "app/build/*" ".gradle/*")
+          (cd build_src && zip -rq "${ABS_ZIP}" . -x "app/build/*" ".gradle/*" "app/libs/*" "app/src/main/jniLibs/*")
 
           echo "APK_PATH=${APK_DST}" >> $GITHUB_ENV
           echo "SRC_ZIP_PATH=${SRC_ZIP_DST}" >> $GITHUB_ENV
