@@ -56,16 +56,23 @@ jobs:
             ./cmd/sing-box
           ls -lh "${{ github.workspace }}/build_src/app/src/main/jniLibs/arm64-v8a/libsingbox.so"
 
-      - name: Download hev-socks5-tunnel AAR (tun2socks)
+      - name: Build hev-socks5-tunnel ARM64 native library
         run: |
-          mkdir -p build_src/app/libs
-          AAR_URL=$(curl -sL https://api.github.com/repos/heiher/hev-socks5-tunnel/releases/latest | grep -o 'https://[^"]*hev-socks5-tunnel[^"]*\.aar' | head -n 1 || true)
-          if [ -z "$AAR_URL" ]; then
-            AAR_URL="https://github.com/heiher/hev-socks5-tunnel/releases/download/2.10.0/hev-socks5-tunnel.aar"
+          mkdir -p build_src/app/src/main/jniLibs/arm64-v8a
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          NDK_DIR=$(ls -d "${SDK_ROOT}/ndk/"* 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -z "$NDK_DIR" ]; then
+            SDKMGR=$(find "${SDK_ROOT}/cmdline-tools" -name sdkmanager -type f | head -n 1)
+            yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
+            "$SDKMGR" "ndk;26.3.11579264"
+            NDK_DIR="${SDK_ROOT}/ndk/26.3.11579264"
           fi
-          echo "Downloading AAR from: $AAR_URL"
-          curl -fL "$AAR_URL" -o build_src/app/libs/hev-socks5-tunnel.aar
-          ls -lh build_src/app/libs/hev-socks5-tunnel.aar
+          mkdir -p /tmp/hev_build
+          git clone --recursive --depth 1 https://github.com/heiher/hev-socks5-tunnel.git /tmp/hev_build/jni
+          cd /tmp/hev_build
+          "$NDK_DIR/ndk-build" APP_ABI=arm64-v8a
+          cp /tmp/hev_build/libs/arm64-v8a/libhev-socks5-tunnel.so "${{ github.workspace }}/build_src/app/src/main/jniLibs/arm64-v8a/"
+          ls -lh "${{ github.workspace }}/build_src/app/src/main/jniLibs/arm64-v8a/"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
