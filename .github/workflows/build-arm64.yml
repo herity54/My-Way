@@ -84,7 +84,8 @@ jobs:
           cp "$APK_SRC" "$APK_DST"
 
           SRC_ZIP_DST="${{ env.OUTPUT_DIR }}/my-way-src-v${{ env.VERSION_NAME }}.zip"
-          (cd build_src && zip -rq "../../${SRC_ZIP_DST}" . -x "app/build/*" ".gradle/*")
+          ABS_ZIP="${{ github.workspace }}/${SRC_ZIP_DST}"
+          (cd build_src && zip -rq "${ABS_ZIP}" . -x "app/build/*" ".gradle/*")
 
           echo "APK_PATH=${APK_DST}" >> $GITHUB_ENV
           echo "SRC_ZIP_PATH=${SRC_ZIP_DST}" >> $GITHUB_ENV
