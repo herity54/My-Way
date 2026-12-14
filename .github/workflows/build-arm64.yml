@@ -1,0 +1,89 @@
+name: Build Android ARM64 APK from Source Zip
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      src_zip:
+        description: 'Path to source zip file'
+        required: false
+        default: 'my-way-src-v1.0.0.zip'
+
+jobs:
+  build-arm64:
+    runs-on: ubuntu-latest
+    env:
+      VERSION_NAME: 1.0.${{ github.run_number }}
+      VERSION_CODE: ${{ github.run_number }}
+      OUTPUT_DIR: dist/arm64
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Locate and extract source zip
+        run: |
+          ZIP_FILE="${{ github.event.inputs.src_zip }}"
+          if [ -z "$ZIP_FILE" ] || [ ! -f "$ZIP_FILE" ]; then
+            ZIP_FILE=$(ls -t my-way-src*.zip 2>/dev/null | head -n 1 || true)
+          fi
+          if [ -z "$ZIP_FILE" ] || [ ! -f "$ZIP_FILE" ]; then
+            echo "No source zip found in repo root; using checked-out source."
+            mkdir -p build_src
+            cp -r app build.gradle.kts settings.gradle.kts gradle.properties version.properties build_src/ 2>/dev/null || true
+          else
+            echo "Extracting $ZIP_FILE into build_src/ ..."
+            mkdir -p build_src
+            unzip -q -o "$ZIP_FILE" -d build_src
+          fi
+          ls -la build_src
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Gradle & generate wrapper if missing
+        run: |
+          cd build_src
+          if [ ! -f ./gradlew ]; then
+            gradle wrapper --gradle-version 8.9
+          fi
+          chmod +x ./gradlew
+
+      - name: Build ARM64 Release APK (v${{ env.VERSION_NAME }})
+        run: |
+          cd build_src
+          ./gradlew :app:assembleRelease \
+            -PtargetAbi=arm64-v8a \
+            -PappVersionName="${{ env.VERSION_NAME }}" \
+            -PappVersionCode="${{ env.VERSION_CODE }}" \
+            --no-daemon
+
+      - name: Package versioned APK and Source Zip
+        run: |
+          mkdir -p "${{ env.OUTPUT_DIR }}"
+          APK_SRC=$(find build_src/app/build/outputs/apk -name "*.apk" | head -n 1)
+          APK_DST="${{ env.OUTPUT_DIR }}/MyWay-v${{ env.VERSION_NAME }}-arm64-v8a.apk"
+          cp "$APK_SRC" "$APK_DST"
+
+          SRC_ZIP_DST="${{ env.OUTPUT_DIR }}/my-way-src-v${{ env.VERSION_NAME }}.zip"
+          (cd build_src && zip -rq "../../${SRC_ZIP_DST}" . -x "app/build/*" ".gradle/*")
+
+          echo "APK_PATH=${APK_DST}" >> $GITHUB_ENV
+          echo "SRC_ZIP_PATH=${SRC_ZIP_DST}" >> $GITHUB_ENV
+          ls -lh "${{ env.OUTPUT_DIR }}"
+
+      - name: Upload Build Artifacts (APK + Source Zip)
+        uses: actions/upload-artifact@v4
+        with:
+          name: MyWay-v${{ env.VERSION_NAME }}-arm64
+          path: |
+            ${{ env.APK_PATH }}
+            ${{ env.SRC_ZIP_PATH }}
+            
